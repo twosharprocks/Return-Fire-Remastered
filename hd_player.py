@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from ctypes import wintypes as w
 from pathlib import Path
@@ -17,6 +18,7 @@ from build_cinematics import video_stream
 
 u, k, g = c.windll.user32, c.windll.kernel32, c.windll.gdi32
 u.SetProcessDPIAware()
+u.SetThreadDpiAwarenessContext(-4)  # Per-monitor v2, physical client coordinates
 
 
 def api(dll, name, result, *args):
@@ -170,7 +172,79 @@ def game_has_movie(path, pid):
         close_handle(handle)
 
 
-def play(pid, base, runtime, resources):
+def open_movie(path):
+    # Limit decoder threads and buffered frames when several clips are ready.
+    if path.suffix == '.mp4' and hasattr(cv2, "CAP_PROP_N_THREADS"):
+        cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 2])
+        if cap.isOpened():
+            return cap
+    cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG)
+    if not cap.isOpened():
+        raise RuntimeError(f"Cannot decode {path.name}")
+    return cap
+
+
+class Preload:
+    """A single background worker, one frame and decoder per pending HD film."""
+
+    def __init__(self, sources):
+        self.sources = sources
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.pending = {}
+        for name in sources:
+            self.queue(name)
+
+    def queue(self, name):
+        if name not in self.pending and self.sources[name].suffix == ".mp4":
+            self.pending[name] = self.worker.submit(self.prepare, self.sources[name])
+
+    @staticmethod
+    def prepare(path):
+        start = time.perf_counter()
+        cap = open_movie(path)
+        try:
+            ok, frame = cap.read()
+            if not ok:
+                raise RuntimeError(f"No first frame in {path.name}")
+            log(f"ready {path.name} in {(time.perf_counter()-start)*1000:.0f} ms")
+            return cap, frame
+        except Exception:
+            cap.release()
+            raise
+
+    def take(self, name):
+        job = self.pending.pop(name, None)
+        if job is not None and not job.cancel():
+            try:
+                return job.result()
+            except Exception as exc:
+                log(f"Preload failed, retrying on demand: {exc}")
+        return open_movie(self.sources[name]), None
+
+    def close(self):
+        for job in self.pending.values():
+            job.cancel()
+        self.worker.shutdown(wait=True)
+        for job in self.pending.values():
+            if not job.cancelled() and job.exception() is None:
+                job.result()[0].release()
+        self.pending.clear()
+
+
+def geometry(clip, width, height, frame, desktop=None):
+    # The menu consumes a DPI-dependent number of rows. Base the victory
+    # inset on the full display in fullscreen, while keeping it inside the client.
+    limit = height * 4 // 3
+    if clip.startswith("win") and desktop and width == desktop[0]:
+        limit = desktop[1] * 4 // 3
+    fw = min(width, height * frame.shape[1] // frame.shape[0])
+    if clip != "rf":
+        fw = min(fw, limit)
+    fh = fw * frame.shape[0] // frame.shape[1]
+    return fw, fh, (width-fw)//2, (height-fh)//2
+
+
+def play(pid, base, runtime, resources, desktop=None):
     process = psutil.Process(pid)
     identity = hashlib.sha256(Path(process.exe()).read_bytes()).hexdigest()
     if identity not in {
@@ -226,7 +300,16 @@ def play(pid, base, runtime, resources):
     )
     if banner is None:
         raise ValueError("Could not read the original victory banner")
+    cv2.setNumThreads(2)
+    cache = Preload(sources)
+    resources.callback(cache.close)
     surface = None
+    badge_key = None
+    previous_bounds = None
+    prime = None
+    detected = 0
+    missed = 0
+    worst_ms = 0
     counter = c.c_uint32()
     cap = None
     clip = None
@@ -241,7 +324,7 @@ def play(pid, base, runtime, resources):
     try:
         while process.is_running():
             pump()
-            now = time.monotonic()
+            now = time.perf_counter()
             if now >= next_probe:
                 try:
                     identifier = next(
@@ -261,7 +344,7 @@ def play(pid, base, runtime, resources):
                     visible = False
                     continue
                 probe_failed = False
-                next_probe = now + 0.10
+                next_probe = now + (0.060 if visible else 0.030)
                 if identifier != clip:
                     if visible:
                         hidden(window, 0)
@@ -269,9 +352,16 @@ def play(pid, base, runtime, resources):
                         cap.release()
                     if clip:
                         log(
-                            f"end {clip}: frame range {first}..{highest}, {presented} presentations"
+                            f"end {clip}: frame range {first}..{highest}, {presented} presentations, "
+                            f"{missed} skipped before/between frames, slowest render {worst_ms:.1f} ms"
                         )
+                        if clip.startswith("win"):
+                            cache.queue(clip)
                     clip = identifier
+                    detected = now
+                    missed = 0
+                    worst_ms = 0
+                    prime = None
                     cap = None
                     visible = False
                     first = None
@@ -280,9 +370,8 @@ def play(pid, base, runtime, resources):
                     presented = 0
                     finished = False
                     if clip:
-                        cap = cv2.VideoCapture(str(sources[clip]), cv2.CAP_FFMPEG)
-                        if not cap.isOpened():
-                            raise RuntimeError(clip)
+                        cap, prime = cache.take(clip)
+                        log(f"detected {clip}, preloaded={prime is not None}")
             if probe_failed:
                 time.sleep(0.05)
                 continue
@@ -309,20 +398,25 @@ def play(pid, base, runtime, resources):
                     and index < int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
                     and (index != last or not visible)
                 ):
-                    next_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
-                    if next_frame > index or index - next_frame > 12:
-                        cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+                    render_start = time.perf_counter()
+                    if index == 0 and prime is not None:
+                        ok, frame = True, prime
                     else:
-                        for _ in range(index - next_frame):
-                            cap.grab()
-                    ok, frame = cap.read()
+                        next_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
+                        if next_frame > index or index - next_frame > 12:
+                            cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+                        else:
+                            for _ in range(index - next_frame):
+                                cap.grab()
+                        ok, frame = cap.read()
+                    prime = None
                     if ok:
                         rect = w.RECT()
                         u.GetClientRect(hwnd, c.byref(rect))
                         pt = w.POINT()
                         u.ClientToScreen(hwnd, c.byref(pt))
                         width, height = rect.right, rect.bottom
-                        if width > 0 and height > 0:
+                        if width >= 16 and height >= 16:
                             if game_window != hwnd:
                                 # An owned popup stays above its game window even when the
                                 # renderer raises the game during the victory transition.
@@ -331,14 +425,13 @@ def play(pid, base, runtime, resources):
                                     raise c.WinError()
                                 game_window = hwnd
                             victory = clip.startswith("win")
-                            film_width = (
-                                min(width, height * 16 // 9)
-                                if clip == "rf"
-                                else min(width, height * 4 // 3)
+                            bounds = (pt.x, pt.y, width, height)
+                            if bounds != previous_bounds:
+                                log(f"client {width}x{height} at {pt.x},{pt.y} dpi={u.GetDpiForWindow(hwnd)}")
+                                previous_bounds = bounds
+                            film_width, film_height, inset_x, inset_y = geometry(
+                                clip, width, height, frame, desktop
                             )
-                            film_height = film_width * frame.shape[0] // frame.shape[1]
-                            inset_x = (width - film_width) // 2
-                            inset_y = (height - film_height) // 2
                             if surface is None or (
                                 surface.size.cx,
                                 surface.size.cy,
@@ -346,7 +439,9 @@ def play(pid, base, runtime, resources):
                                 if surface:
                                     surface.close()
                                 surface = Surface(width, height)
-                            surface.pixels.fill(0)
+                                surface.pixels.fill(0)
+                            elif not visible:
+                                surface.pixels.fill(0)
                             film = cv2.resize(
                                 frame,
                                 (film_width, film_height),
@@ -354,36 +449,32 @@ def play(pid, base, runtime, resources):
                                 if film_width < frame.shape[1]
                                 else cv2.INTER_LINEAR,
                             )
-                            surface.pixels[
+                            target = surface.pixels[
                                 inset_y : inset_y + film_height,
                                 inset_x : inset_x + film_width,
-                                :3,
-                            ] = film
+                            ]
+                            cv2.cvtColor(film, cv2.COLOR_BGR2BGRA, dst=target)
                             if victory:
-                                # Original single-player brown banner, 360x104 on the 480-line surface.
-                                bw = round(360 * height / 480)
-                                bh = round(104 * height / 480)
-                                bx = (width - bw) // 2
-                                by = round(363 * height / 480)
-                                badge = cv2.resize(
-                                    banner, (bw, bh), interpolation=cv2.INTER_NEAREST
-                                )
-                                target = surface.pixels[by : by + bh, bx : bx + bw, :3]
-                                np.copyto(
-                                    target,
-                                    badge,
-                                    where=np.any(badge, axis=2)[:, :, None],
-                                )
-                            origin = w.POINT(
-                                pt.x + (rect.right - width) // 2,
-                                pt.y + (rect.bottom - height) // 2,
-                            )
+                                # Cache the scaled original banner and transparency mask.
+                                if badge_key != (width, height):
+                                    scale = min(height / 480, width / 360)
+                                    bw, bh = round(360 * scale), round(104 * scale)
+                                    bx = (width - bw) // 2
+                                    by = round(363 * height / 480)
+                                    badge = cv2.resize(banner, (bw, bh), interpolation=cv2.INTER_NEAREST)
+                                    mask = np.any(badge, axis=2).astype(np.uint8)
+                                    badge = cv2.cvtColor(badge, cv2.COLOR_BGR2BGRA)
+                                    badge_key = (width, height)
+                                cv2.copyTo(badge, mask, surface.pixels[by:by+bh, bx:bx+bw])
+                            origin = pt
                             surface.present(window, origin)
                             if not visible and not position(
                                 window, -1, 0, 0, 0, 0, 0x0053
                             ):
                                 raise c.WinError()
                             visible = True
+                            worst_ms = max(worst_ms, (time.perf_counter()-render_start)*1000)
+                            missed += max(0, index-highest-1)
                             last = index
                             highest = max(highest, index)
                             presented += 1
@@ -393,13 +484,14 @@ def play(pid, base, runtime, resources):
                                     f"show {sources[clip].name} frame {index} "
                                     f"source {frame.shape[1]}x{frame.shape[0]} "
                                     f"display {film_width}x{film_height} at "
-                                    f"{pt.x + (rect.right - width) // 2 + inset_x},"
-                                    f"{pt.y + (rect.bottom - height) // 2 + inset_y}"
+                                    f"{pt.x + inset_x},"
+                                    f"{pt.y + inset_y} "
+                                    f"after {(time.perf_counter()-detected)*1000:.1f} ms from detection"
                                 )
             elif visible:
                 hidden(window, 0)
                 visible = False
-            time.sleep(0.008)
+            time.sleep(0.003 if cap else 0.010)
     except psutil.NoSuchProcess:
         pass
     finally:
@@ -413,4 +505,5 @@ def play(pid, base, runtime, resources):
 
 if __name__ == "__main__":
     with ExitStack() as resources:
-        play(*map(int, sys.argv[1:3]), Path(sys.argv[3]), resources)
+        desktop = tuple(map(int, sys.argv[4:6])) or None
+        play(*map(int, sys.argv[1:3]), Path(sys.argv[3]), resources, desktop)

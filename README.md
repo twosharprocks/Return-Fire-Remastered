@@ -4,11 +4,15 @@
 
 Play your original English Windows edition of *Return Fire* on Windows 11. The kit preserves the game's palette, keyboard controls and sharp pixel edges. The English ISO also supports an experimental wider battlefield and HD cinematics built from your own disc files.
 
-## v0.3.0 Windows launcher preview
+## Install v0.3.0 on Windows 11 (64-bit)
 
-Run **Return Fire Remastered.exe** in a writable folder on 64-bit Windows 11. Place it next to an existing **PrivateGame** folder to reuse a v0.2 installation, or choose the folder containing **RFIRE.BIN**. Keep each edition in a separate directory. Setup downloads and verifies cnc-ddraw unless you place the pinned **cnc-ddraw.zip** beside the EXE first. The launcher uses Windows .NET Framework and Windows PowerShell, with its scripts extracted into a local versioned folder.
+1. [Download the Windows ZIP](https://github.com/twosharprocks/Return-Fire-Remastered/releases/download/v0.3.0/Return-Fire-Remastered-v0.3.0-Windows.zip). Extract the whole folder to a writable local directory. The ZIP contains the launcher and documentation. Supply your own English Windows game files.
+2. Open **Return Fire Remastered.exe** and click **Choose game folder**. Select the folder containing **RFIRE.BIN** at the root of your mounted or extracted ISO, or inside your extracted RIP. Keep the two editions in separate folders.
+3. Select a display mode and click **Play**. The launcher starts with the original 4:3 window and Sharp filtering. It remembers your display, window size, filter and HD preference in **Settings/launcher.xml**.
 
-The EXE saves display mode, window size, filter and HD film preference to **Settings/launcher.xml**. Its latest session log is **Settings/last-run.log**. **Build HD films** uses the ISO installation and the optional tools listed below. The launcher can also use a compatible private Python environment under **Tools/python**. The game and third-party runtimes are supplied separately.
+**Upgrading from v0.2 or the preview?** Close the game and launcher. Back up the folder, then copy the new EXE beside your existing **PrivateGame** folder. Keep **HD-Cinematics**, **Settings**, **Profiles** and any private **Tools** folder in place. Existing films work without rebuilding. If you use **Play.cmd**, update its accompanying scripts too.
+
+First setup imports the game to **PrivateGame** and verifies a pinned cnc-ddraw download. For offline setup put the original [cnc-ddraw 7.1.0.0 archive](https://github.com/FunkyFr3sh/cnc-ddraw/releases/tag/v7.1.0.0) beside the EXE as **cnc-ddraw.zip**. Later launches work offline. Keep a drive letter available from S through Z. The launcher uses Windows PowerShell and .NET Framework, and unpacks its scripts into a versioned local folder.
 
 ### Move controls and progress
 
@@ -16,17 +20,9 @@ The EXE saves display mode, window size, filter and HD film preference to **Sett
 2. Close the launcher and copy the installation folder to the destination, or copy just that XML file to another installed kit.
 3. On the destination, close the game and use **Restore from file**. Check the filename before confirming. The launcher saves existing supported records to **Profiles** before replacing the corresponding categories. You can restore that backup to undo the transfer.
 
-The game still uses the current Windows user's registry across installations. The launcher transfers the 132-byte keyboard and joystick configuration plus recognised mission data under Levels (32-byte mission records, Active and Numb). Installation paths, device-specific settings and unrelated values are excluded. Controls and progress transfer only when you request it. The preview was tested with single-player data in an isolated registry key. Cross-PC and two-player transfers still need verification.
+The game still uses the current Windows user's registry across installations. The launcher transfers the 132-byte keyboard and joystick configuration plus recognised mission data under Levels (32-byte mission records, Active and Numb). Installation paths, device-specific settings and unrelated values are excluded. Controls and progress transfer only when you request it. Single-player transfer was tested with a fresh Windows account and between two PCs during preview testing. Two-player progress remains unverified.
 
-To build from source, run `powershell.exe -NoProfile -File .\Build-Launcher.ps1` from this directory. The executable is written to **dist**. The v0.2 command-line launcher remains available.
-
-## Install and play the published v0.2.0 kit
-
-1. Download [the v0.2.0 Windows kit](https://github.com/twosharprocks/Return-Fire-Remastered/releases/download/v0.2.0/Return-Fire-Remastered-v0.2.0-Windows.zip) and extract the entire folder somewhere writable. If Windows blocks a ZIP you trust, open its Properties and select **Unblock** before extracting.
-2. Double-click **Play.cmd**. Select the folder containing **RFIRE.BIN**. For the ISO, mount or extract your disc image and select its root. For the RIP, extract the archive and select the inner game folder.
-3. Choose a display mode and select **Play**. **Original 4:3 - windowed** is preselected. You can choose again the next time you launch.
-
-First setup copies your files into **PrivateGame** and downloads a checksum-verified cnc-ddraw display wrapper. Later launches work offline. Use a separate extracted kit folder for each edition. Python and FFmpeg are optional and are only needed for the HD film features.
+### Display and media support
 
 | Display picker and media | English ISO | English RIP |
 | --- | --- | --- |
@@ -47,7 +43,7 @@ The 4:3 option opens a movable window that fits the desktop and retains the orig
        ffmpeg -version
        python -m pip install opencv-python psutil
 
-3. Build the films using the files already imported from your ISO.
+3. In the launcher click **Build HD films**. Alternatively run the command below. The launcher also recognises a private Python environment under **Tools/python**.
 
        Play.cmd -BuildCinematics
 
@@ -55,15 +51,21 @@ The 4:3 option opens a movable window that fits the desktop and retains the orig
 
        Play.cmd -BuildCinematics -Source D:\
 
-4. Run **Play.cmd**, choose either display mode, leave **Play installed HD films** checked, and select **Play**.
+4. Choose either display mode, tick **Play installed HD films** and select **Play**. Playback uses Python with OpenCV and psutil. Only conversion requires FFmpeg.
 
 The builder checks five original STM files and writes **rf.mp4** (opening) and **win.mp4**, **win1.mp4**, **win2.mp4**, **win3.mp4** (victories) to **HD-Cinematics** beside Play.cmd. It preserves the original 15 fps and stereo audio and scales a 16:9 crop to 1920Ã—1080. Rename an existing output folder before rebuilding. Keep the generated films with your private installation.
 
 The two animated studio openings keep their centred 4:3 framing. The HD title uses the corrected fire palette. Victory films play automatically with the original single-player flag emblem. The game remains responsible for timing, skipping and sound.
 
+### Playback and diagnostics
+
+The HD player prepares the opening and four victory films in the background. It reuses the flag emblem and follows the original game clock, so a slow machine can still skip frames. Fullscreen uses physical primary display dimensions. On a 1920×1080 screen the victory picture targets 1440×810, centred within the game below the menu. Windowed playback fits the available client area.
+
+After exiting the game, check **Settings/last-run.log** before launching again. The EXE records desktop resolution, DPI, display mode, render settings and window measurements. HD sessions also report decoder preparation, first visible frame submitted, time from detection, placement, skipped frames and slowest render time. The log stays local. Review paths and any errors before sharing it. If HD playback struggles, untick **Play installed HD films** to use the original movies.
+
 ## Direct launch and other options
 
-Run these commands in the kit folder.
+Run these commands in the kit folder. To build the EXE from the repository, run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\Build-Launcher.ps1`. Find the result in **dist**.
 
 | Command | Effect |
 | --- | --- |
@@ -77,12 +79,14 @@ Run these commands in the kit folder.
 
 ## Tested on Windows 11
 
-Both editions launched through the display picker in a 4:3 window. The ISO also launched in borderless fullscreen on a 1920Ã—1080 desktop. On The Cakewalk, the wider view showed additional terrain on both sides and the HUD remained centred after switching to the jeep. Returning the flag automatically played the HD victory film. The visible frame matched the local HD source, and the player confirmed the restored emblem, clean playback and correct framing.
+The v0.3.0 launcher opened a fresh RIP import in a 1100×825 window and a fresh ISO import in 1920×1080 fullscreen with Sharp. The HD title started on frame zero and matched the source in a screen capture. The two short studio clips still skipped some frames. A separate timing test using a real victory film and a simulated game clock rendered all 177 frames, with equal side margins. The updated victory transition and visual quality still need confirmation in a full mission on the second PC.
+
+During v0.2 testing both editions launched through the display picker in a 4:3 window. The ISO also launched in borderless fullscreen on a 1920Ã—1080 desktop. On The Cakewalk, the wider view showed additional terrain on both sides and the HUD remained centred after switching to the jeep. Returning the flag automatically played the HD victory film. The visible frame matched the local HD source, and the player confirmed the restored emblem, clean playback and correct framing.
 
 Full missions tested with the v0.1.0 kit confirmed engine and weapon effects in both editions. The ISO played *Mars, the Bringer of War* in the tank and *Ride of the Valkyries* in the helicopter. Further tests include the other three victory films on native Windows, additional vehicles, split-screen and Linux under Wine.
 
 ## Sharing and credits
 
-Share the Windows release ZIP. Your installed **PrivateGame** folder and generated **HD-Cinematics** contain material from your copy of the game. To move a personal installation, close the game and move the whole extracted folder. Controls and progress live in the Windows user registry and are shared by installations under that account.
+Share only the original Windows release ZIP. Keep **Profiles**, **Settings** and your personal installation private. Your installed **PrivateGame** folder and generated **HD-Cinematics** contain material from your copy of the game. To move a personal installation, close the game and move the whole extracted folder. Controls and progress live in the Windows user registry and are shared by installations under that account.
 
 The MIT licence covers the launcher and its documentation. The bundled xBR shader includes its own author credit and MIT notice. The original game, music and cinematics belong to their respective rights holders. The display wrapper is distributed by its maintainers. [Project licence](LICENSE) Â· [Shader notice](xbr-lv2-noblend.glsl) Â· [cnc-ddraw](https://github.com/FunkyFr3sh/cnc-ddraw)

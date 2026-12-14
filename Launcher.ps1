@@ -14,7 +14,25 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
-Add-Type 'using System.Runtime.InteropServices; public static class DisplayMode { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class DisplayMode {
+    [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+    [DllImport("user32.dll")] public static extern int GetSystemMetrics(int metric);
+    [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+    struct Rect { public int left, top, right, bottom; }
+    public static string Describe(IntPtr hwnd) {
+        Rect client, outer;
+        if (!GetClientRect(hwnd, out client) || !GetWindowRect(hwnd, out outer)) return "window unavailable";
+        return String.Format("window {0}x{1} at {2},{3} client {4}x{5}",
+            outer.right-outer.left, outer.bottom-outer.top, outer.left, outer.top, client.right, client.bottom);
+    }
+}
+'@
 [void][DisplayMode]::SetProcessDPIAware()
 $kitRoot = if ($PortableLauncher) { Split-Path -Parent $PSScriptRoot } else { $PSScriptRoot }
 $runtime = Join-Path $kitRoot 'PrivateGame'
@@ -199,10 +217,19 @@ try {
             [IO.File]::WriteAllBytes((Join-Path $runtime $gameName), $original)
         } finally { $sha.Dispose() }
     }
+    # Measure physical pixels even when the desktop uses display scaling.
+    [void][DisplayMode]::SetThreadDpiAwarenessContext([IntPtr](-4))
+    $desktopWidth = [DisplayMode]::GetSystemMetrics(0)
+    $desktopHeight = [DisplayMode]::GetSystemMetrics(1)
+    $dpi = [DisplayMode]::GetDpiForSystem()
     $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+    $filmArgs = @()
+    $placement = @('posX=-32000','posY=-32000')
     if ($WidescreenTrial) {
-        $width = $screen.Bounds.Width
-        $height = $screen.Bounds.Height
+        $width = $desktopWidth
+        $height = $desktopHeight
+        $placement = @('posX=0','posY=0')
+        $filmArgs = @($width,$height)
         $windowSettings = @('windowed=true','fullscreen=true','border=false')
     } else {
         # Leave room for the title bar, menu, taskbar and surrounding desktop.
@@ -223,7 +250,9 @@ try {
     $aspect = if ($WidescreenTrial) { '16:9' } else { '4:3' }
     $mode = if ($WidescreenTrial) { '856x480x8' } else { '640x480x8' }
     $display = @('[ddraw]',"width=$width","height=$height") + $windowSettings + @('maintas=true',"aspect_ratio=$aspect",'boxing=false')
-    ($display + $graphics + @("fake_mode=$mode",'savesettings=0','resizable=false','adjmouse=true','posX=-32000','posY=-32000')) | Set-Content -LiteralPath (Join-Path $runtime 'ddraw.ini') -Encoding ASCII
+    ($display + $graphics + @("fake_mode=$mode",'savesettings=0','resizable=false','adjmouse=true') + $placement) | Set-Content -LiteralPath (Join-Path $runtime 'ddraw.ini') -Encoding ASCII
+    Write-Output "v0.3.0 desktop ${desktopWidth}x${desktopHeight} dpi=$dpi scale=$([math]::Round(100*$dpi/96))%"
+    Write-Output "mode=$DisplayMode target=${width}x${height} surface=$mode filter=$Filter $($graphics -join ' ') hd=$HDCinematics"
     $drive = $null
     foreach ($letter in 'S','T','U','V','W','X','Y','Z') {
         $candidate = $letter + ':'
@@ -240,14 +269,27 @@ try {
         New-ItemProperty $config -Name 'Full Screen' -Value 1 -PropertyType DWord -Force | Out-Null
         $p = Start-Process ($drive + '\' + $gameName) -WorkingDirectory ($drive + '\') -PassThru
         try {
-            if ($HDCinematics) {
+            if ($HDCinematics -or $PortableLauncher) {
                 $timer = [Diagnostics.Stopwatch]::StartNew()
-                while (!$p.HasExited -and !$p.MainWindowHandle -and $timer.Elapsed.TotalSeconds -lt 30) {
-                    Start-Sleep -Milliseconds 100
+                # The game replaces its temporary startup window. Refresh until
+                # the process owns a measurable client, or it exits.
+                $measurement = 'window unavailable'
+                while (!$p.HasExited -and $timer.Elapsed.TotalSeconds -lt 30) {
                     $p.Refresh()
+                    if ($p.MainWindowHandle) {
+                        $measurement = [DisplayMode]::Describe($p.MainWindowHandle)
+                        if ($measurement -ne 'window unavailable') { break }
+                    }
+                    Start-Sleep -Milliseconds 50
                 }
-                if ($p.MainWindowHandle) {
-                    & python (Join-Path $PSScriptRoot 'hd_player.py') $p.Id $p.MainModule.BaseAddress.ToInt64() $runtime
+                Write-Output "Initial $measurement"
+                # Without the HD player there is no later client-size report.
+                if (!$HDCinematics -and !$p.WaitForExit(1500)) {
+                    $p.Refresh()
+                    Write-Output ("After startup " + [DisplayMode]::Describe($p.MainWindowHandle))
+                }
+                if ($HDCinematics -and !$p.HasExited) {
+                    & python (Join-Path $PSScriptRoot 'hd_player.py') $p.Id $p.MainModule.BaseAddress.ToInt64() $runtime @filmArgs
                     if ($LASTEXITCODE) { Write-Warning 'HD playback ended. Native playback is available.' }
                 }
             }
