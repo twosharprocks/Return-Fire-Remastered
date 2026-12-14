@@ -122,7 +122,7 @@ internal sealed partial class Launcher
         else
         {
             args = "-DisplayMode " + (display.SelectedIndex == 1 ? "Fullscreen16x9" : "Windowed4x3") +
-                " -ProfileName " + Sizes[size.SelectedIndex] + " -Filter " + filter.Text;
+                " -ProfileName " + Sizes[size.SelectedIndex] + " -Filter " + filter.Text.Replace(" ", "");
             if (hd.Checked) args += " -HDCinematics";
             else if (iso) args += " -MovieFix";
         }

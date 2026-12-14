@@ -12,7 +12,7 @@ using System.Xml.Linq;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Return Fire Remastered")]
-[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
 
 internal sealed partial class Launcher : Form
 {
@@ -76,7 +76,7 @@ internal sealed partial class Launcher : Form
         Field(size,"Window size",241);
         Field(filter,"Rendering",285);
         size.Items.AddRange(new string[] { "Fit desktop (up to 1080p)", "Up to 720p", "Original (640 x 480)" });
-        filter.Items.AddRange(new string[] { "Sharp", "Smooth", "xBR" });
+        filter.Items.AddRange(new string[] { "Sharp", "Pixel Perfect", "Smooth", "xBR" });
         hd.Text = "Play installed HD films";
         hd.AutoSize = false;
         Place(hd,24,333,258,32);

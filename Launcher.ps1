@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('1080p','720p','Original')] [string]$ProfileName = '1080p',
-    [ValidateSet('Smooth','Sharp','xBR')] [string]$Filter = 'Sharp',
+    [ValidateSet('Smooth','Sharp','PixelPerfect','xBR')] [string]$Filter = 'Sharp',
     [ValidateSet('Windowed4x3','Fullscreen16x9')] [string]$DisplayMode,
     [string]$Source,
     [string]$WrapperZip,
@@ -240,7 +240,15 @@ try {
         $height = 3 * $unit
         $windowSettings = @('windowed=true','fullscreen=false','border=true')
     }
-    $sampling = if ($Filter -eq 'Sharp') { 0 } else { 2 }
+    $integer = $Filter -eq 'PixelPerfect'
+    $sampling = if ($integer -or $Filter -eq 'Sharp') { 0 } else { 2 }
+    if ($integer -and !$WidescreenTrial) {
+        # Use the largest exact 640x480 multiple inside the selected window cap.
+        $multiple = [int][math]::Floor($height / 480)
+        if ($multiple -lt 1) { throw 'Pixel Perfect requires space for 640x480. Select Sharp for a smaller window.' }
+        $width = 640 * $multiple
+        $height = 480 * $multiple
+    }
     $graphics = @('renderer=direct3d9',"d3d9_filter=$sampling")
     if ($Filter -eq 'xBR') {
         $shader = 'xbr-lv2-noblend.glsl'
@@ -249,9 +257,16 @@ try {
     }
     $aspect = if ($WidescreenTrial) { '16:9' } else { '4:3' }
     $mode = if ($WidescreenTrial) { '856x480x8' } else { '640x480x8' }
-    $display = @('[ddraw]',"width=$width","height=$height") + $windowSettings + @('maintas=true',"aspect_ratio=$aspect",'boxing=false')
+    # The pinned cnc-ddraw wrapper can perform integer windowboxing on
+    # the actual client, including after the native menu changes its height.
+    $scaling = if ($integer) {
+        @('maintas=false','aspect_ratio=','boxing=true')
+    } else {
+        @('maintas=true',"aspect_ratio=$aspect",'boxing=false')
+    }
+    $display = @('[ddraw]',"width=$width","height=$height") + $windowSettings + $scaling
     ($display + $graphics + @("fake_mode=$mode",'savesettings=0','resizable=false','adjmouse=true') + $placement) | Set-Content -LiteralPath (Join-Path $runtime 'ddraw.ini') -Encoding ASCII
-    Write-Output "v0.3.0 desktop ${desktopWidth}x${desktopHeight} dpi=$dpi scale=$([math]::Round(100*$dpi/96))%"
+    Write-Output "v0.4.0-preview desktop ${desktopWidth}x${desktopHeight} dpi=$dpi scale=$([math]::Round(100*$dpi/96))%"
     Write-Output "mode=$DisplayMode target=${width}x${height} surface=$mode filter=$Filter $($graphics -join ' ') hd=$HDCinematics"
     $drive = $null
     foreach ($letter in 'S','T','U','V','W','X','Y','Z') {

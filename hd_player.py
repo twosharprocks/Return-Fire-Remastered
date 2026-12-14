@@ -244,6 +244,137 @@ def geometry(clip, width, height, frame, desktop=None):
     return fw, fh, (width-fw)//2, (height-fh)//2
 
 
+class Metrics:
+    def __init__(self):
+        self.samples = {}
+        self.times = []
+        self.indices = []
+        self.focus_losses = 0
+
+    def record(self, name, start):
+        self.samples.setdefault(name, []).append((time.perf_counter() - start) * 1000)
+
+    def submitted(self, index):
+        self.times.append(time.perf_counter())
+        self.indices.append(index)
+
+    def report(self, label, start):
+        seen = set(self.indices)
+        missed = max(seen, default=-1) + 1 - len(seen)
+        log(f"end {label}: {len(seen)} distinct frames, {missed} skipped before/between, "
+            f"{self.focus_losses} focus losses, elapsed {time.perf_counter()-start:.3f} s")
+        if self.times:
+            log(f"range {self.indices[0]}..{self.indices[-1]} first_ms={(self.times[0]-start)*1000:.1f}")
+            if len(self.times) > 1:
+                self.samples["interval"] = np.diff(self.times) * 1000
+        for key, samples in self.samples.items():
+            log(f"{key}_ms n={len(samples)} mean={np.mean(samples):.2f} "
+                f"p95={np.percentile(samples,95):.2f} max={max(samples):.2f}")
+
+
+class Playback:
+    """One decoder owner, up to three prepared frames ahead of the game clock."""
+
+    def __init__(self, cap, prime, clip, banner, desktop, buffered=True):
+        self.cap, self.prime, self.clip = cap, prime, clip
+        self.banner, self.desktop = banner, desktop
+        self.count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        self.next_index = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
+        self.worker = ThreadPoolExecutor(max_workers=1) if buffered else None
+        self.queue = {}
+        self.stats = Metrics()
+        self.surface = self.size = None
+
+    def prepare(self, index, size):
+        start = time.perf_counter()
+        if index == 0 and self.prime is not None:
+            frame = self.prime
+        else:
+            if not self.next_index <= index <= self.next_index + 12:
+                self.cap.set(cv2.CAP_PROP_POS_FRAMES, index)
+            else:
+                for _ in range(index - self.next_index):
+                    self.cap.grab()
+            ok, frame = self.cap.read()
+            if not ok:
+                raise RuntimeError(f"Could not decode {self.clip} frame {index}")
+            self.next_index = index + 1
+        self.stats.record("decode", start)
+        start = time.perf_counter()
+        fw, fh, x, y = geometry(self.clip, *size, frame, self.desktop)
+        image = cv2.resize(frame, (fw, fh), interpolation=(
+            cv2.INTER_AREA if fw < frame.shape[1] else cv2.INTER_LINEAR))
+        pixels = cv2.cvtColor(image, cv2.COLOR_BGR2BGRA)
+        self.stats.record("resize", start)
+        return pixels, x, y
+
+    def setup(self, size):
+        for job in self.queue.values():
+            job.cancel()
+        self.queue.clear()
+        if self.surface:
+            self.surface.close()
+            self.surface = None
+        self.size = size
+        width, height = size
+        self.surface = Surface(width, height)
+        self.surface.pixels.fill(0)
+        if self.clip.startswith("win"):
+            scale = min(height / 480, width / 360)
+            bw, bh = round(360 * scale), round(104 * scale)
+            bx, by = (width - bw) // 2, round(363 * height / 480)
+            badge = cv2.resize(self.banner, (bw, bh), interpolation=cv2.INTER_NEAREST)
+            self.mask = np.any(badge, axis=2).astype(np.uint8)
+            self.badge = cv2.cvtColor(badge, cv2.COLOR_BGR2BGRA)
+            self.region = self.surface.pixels[by:by+bh, bx:bx+bw]
+
+    def draw(self, index, size, window, origin):
+        start = time.perf_counter()
+        if self.size != size:
+            self.setup(size)
+        for i in list(self.queue):
+            if i < index or i > index + 3:
+                self.queue.pop(i).cancel()
+        if self.worker:
+            if index not in self.queue:
+                self.queue[index] = self.worker.submit(self.prepare, index, size)
+            pixels, x, y = self.queue.pop(index).result()
+            for i in range(index + 1, min(self.count, index + 4)):
+                if i not in self.queue:
+                    self.queue[i] = self.worker.submit(self.prepare, i, size)
+        else:
+            pixels, x, y = self.prepare(index, size)
+        self.stats.record("prepare_wait", start)
+        start = time.perf_counter()
+        fh, fw = pixels.shape[:2]
+        self.surface.pixels[y:y+fh, x:x+fw] = pixels
+        if self.clip.startswith("win"):
+            cv2.copyTo(self.badge, self.mask, self.region)
+        self.stats.record("compose", start)
+        start = time.perf_counter()
+        self.surface.present(window, origin)
+        self.stats.record("present", start)
+        self.stats.submitted(index)
+        return fw, fh, x, y
+
+    def close(self):
+        for job in self.queue.values():
+            job.cancel()
+        if self.worker:
+            self.worker.shutdown(wait=True)
+        self.cap.release()
+        if self.surface:
+            self.surface.close()
+
+
+def identify(clips, active, pid):
+    if active and game_has_movie(clips[active], pid):
+        return active
+    return next((name for name, path in clips.items()
+                 if name != active and game_has_movie(path, pid)), None)
+
+
+
 def play(pid, base, runtime, resources, desktop=None):
     process = psutil.Process(pid)
     identity = hashlib.sha256(Path(process.exe()).read_bytes()).hexdigest()
@@ -287,7 +418,11 @@ def play(pid, base, runtime, resources, desktop=None):
     }.items():
         stm = runtime / "Title" / (name + ".stm")
         if stm.is_file():
-            data = stm.read_bytes()
+            try:
+                data = stm.read_bytes()
+            except PermissionError:
+                log(f"Using native studio clip while {name}.stm is busy")
+                continue
             if hashlib.sha256(data).hexdigest() == digest:
                 avi = scratch / (name + ".avi")
                 avi.write_bytes(
@@ -303,13 +438,12 @@ def play(pid, base, runtime, resources, desktop=None):
     cv2.setNumThreads(2)
     cache = Preload(sources)
     resources.callback(cache.close)
-    surface = None
-    badge_key = None
+    movie = None
+    probe = None
+    scanner = resources.enter_context(ThreadPoolExecutor(max_workers=1))
     previous_bounds = None
     prime = None
     detected = 0
-    missed = 0
-    worst_ms = 0
     counter = c.c_uint32()
     cap = None
     clip = None
@@ -319,22 +453,26 @@ def play(pid, base, runtime, resources, desktop=None):
     visible = False
     first = None
     highest = -1
-    presented = 0
     finished = False
+    check_process = 0
     try:
-        while process.is_running():
+        while True:
             pump()
             now = time.perf_counter()
-            if now >= next_probe:
+            if now >= check_process:
+                if not process.is_running():
+                    break
+                check_process = now + 0.2
+            # Slow file queries must not hold up the game clock or the overlay.
+            if probe is None and now >= next_probe:
+                probe_start = now
+                probe = scanner.submit(identify, clips, clip, pid)
+            if probe is not None and probe.done():
+                completed, probe = probe, None
+                if movie:
+                    movie.stats.record("probe", probe_start)
                 try:
-                    identifier = next(
-                        (
-                            name
-                            for name, path in clips.items()
-                            if game_has_movie(path, pid)
-                        ),
-                        None,
-                    )
+                    identifier = completed.result()
                 except OSError as exc:
                     if not probe_failed:
                         log(f"Movie detection temporarily unavailable: {exc}")
@@ -348,32 +486,28 @@ def play(pid, base, runtime, resources, desktop=None):
                 if identifier != clip:
                     if visible:
                         hidden(window, 0)
-                    if cap:
-                        cap.release()
-                    if clip:
-                        log(
-                            f"end {clip}: frame range {first}..{highest}, {presented} presentations, "
-                            f"{missed} skipped before/between frames, slowest render {worst_ms:.1f} ms"
-                        )
+                    if movie:
+                        movie.close()
+                        movie.stats.report(clip, detected)
+                        movie = None
                         if clip.startswith("win"):
                             cache.queue(clip)
                     clip = identifier
                     detected = now
-                    missed = 0
-                    worst_ms = 0
                     prime = None
                     cap = None
                     visible = False
                     first = None
                     last = -1
                     highest = -1
-                    presented = 0
                     finished = False
                     if clip:
                         cap, prime = cache.take(clip)
-                        log(f"detected {clip}, preloaded={prime is not None}")
-            if probe_failed:
-                time.sleep(0.05)
+                        movie = Playback(cap, prime, clip, banner, desktop)
+                        log(f"detected {clip}, preloaded={prime is not None}, "
+                            f"probe_ms={(now-probe_start)*1000:.1f}")
+            if probe_failed or not movie:
+                time.sleep(0.005 if probe else 0.010)
                 continue
             # The game replaces its startup window. Find the currently focused
             # game window each time so a stale handle cannot suppress playback.
@@ -381,11 +515,12 @@ def play(pid, base, runtime, resources, desktop=None):
             owner = w.DWORD()
             if hwnd:
                 window_pid(hwnd, c.byref(owner))
-            if (
-                cap
-                and owner.value == pid
-                and read(handle, base + 0x5A4AC, c.byref(counter), 4, None)
-            ):
+            sampled = False
+            if movie and owner.value == pid:
+                sample_start = time.perf_counter()
+                sampled = read(handle, base + 0x5A4AC, c.byref(counter), 4, None)
+                movie.stats.record("counter", sample_start)
+            if sampled:
                 index = counter.value
                 # The original clears its frame counter before closing the file.
                 if index == 0 and highest > 1:
@@ -395,110 +530,50 @@ def play(pid, base, runtime, resources, desktop=None):
                         visible = False
                 if (
                     not finished
-                    and index < int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+                    and index < movie.count
                     and (index != last or not visible)
                 ):
-                    render_start = time.perf_counter()
-                    if index == 0 and prime is not None:
-                        ok, frame = True, prime
-                    else:
-                        next_frame = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
-                        if next_frame > index or index - next_frame > 12:
-                            cap.set(cv2.CAP_PROP_POS_FRAMES, index)
-                        else:
-                            for _ in range(index - next_frame):
-                                cap.grab()
-                        ok, frame = cap.read()
-                    prime = None
-                    if ok:
-                        rect = w.RECT()
-                        u.GetClientRect(hwnd, c.byref(rect))
-                        pt = w.POINT()
-                        u.ClientToScreen(hwnd, c.byref(pt))
-                        width, height = rect.right, rect.bottom
-                        if width >= 16 and height >= 16:
-                            if game_window != hwnd:
-                                # An owned popup stays above its game window even when the
-                                # renderer raises the game during the victory transition.
-                                k.SetLastError(0)
-                                if not set_owner(window, -8, hwnd) and k.GetLastError():
-                                    raise c.WinError()
-                                game_window = hwnd
-                            victory = clip.startswith("win")
-                            bounds = (pt.x, pt.y, width, height)
-                            if bounds != previous_bounds:
-                                log(f"client {width}x{height} at {pt.x},{pt.y} dpi={u.GetDpiForWindow(hwnd)}")
-                                previous_bounds = bounds
-                            film_width, film_height, inset_x, inset_y = geometry(
-                                clip, width, height, frame, desktop
-                            )
-                            if surface is None or (
-                                surface.size.cx,
-                                surface.size.cy,
-                            ) != (width, height):
-                                if surface:
-                                    surface.close()
-                                surface = Surface(width, height)
-                                surface.pixels.fill(0)
-                            elif not visible:
-                                surface.pixels.fill(0)
-                            film = cv2.resize(
-                                frame,
-                                (film_width, film_height),
-                                interpolation=cv2.INTER_AREA
-                                if film_width < frame.shape[1]
-                                else cv2.INTER_LINEAR,
-                            )
-                            target = surface.pixels[
-                                inset_y : inset_y + film_height,
-                                inset_x : inset_x + film_width,
-                            ]
-                            cv2.cvtColor(film, cv2.COLOR_BGR2BGRA, dst=target)
-                            if victory:
-                                # Cache the scaled original banner and transparency mask.
-                                if badge_key != (width, height):
-                                    scale = min(height / 480, width / 360)
-                                    bw, bh = round(360 * scale), round(104 * scale)
-                                    bx = (width - bw) // 2
-                                    by = round(363 * height / 480)
-                                    badge = cv2.resize(banner, (bw, bh), interpolation=cv2.INTER_NEAREST)
-                                    mask = np.any(badge, axis=2).astype(np.uint8)
-                                    badge = cv2.cvtColor(badge, cv2.COLOR_BGR2BGRA)
-                                    badge_key = (width, height)
-                                cv2.copyTo(badge, mask, surface.pixels[by:by+bh, bx:bx+bw])
-                            origin = pt
-                            surface.present(window, origin)
-                            if not visible and not position(
-                                window, -1, 0, 0, 0, 0, 0x0053
-                            ):
+                    rect = w.RECT()
+                    u.GetClientRect(hwnd, c.byref(rect))
+                    pt = w.POINT()
+                    u.ClientToScreen(hwnd, c.byref(pt))
+                    width, height = rect.right, rect.bottom
+                    if width >= 16 and height >= 16:
+                        if game_window != hwnd:
+                            # An owned popup stays above its game window even when the
+                            # renderer raises the game during the victory transition.
+                            k.SetLastError(0)
+                            if not set_owner(window, -8, hwnd) and k.GetLastError():
                                 raise c.WinError()
-                            visible = True
-                            worst_ms = max(worst_ms, (time.perf_counter()-render_start)*1000)
-                            missed += max(0, index-highest-1)
-                            last = index
-                            highest = max(highest, index)
-                            presented += 1
-                            if first is None:
-                                first = index
-                                log(
-                                    f"show {sources[clip].name} frame {index} "
-                                    f"source {frame.shape[1]}x{frame.shape[0]} "
-                                    f"display {film_width}x{film_height} at "
-                                    f"{pt.x + inset_x},"
-                                    f"{pt.y + inset_y} "
-                                    f"after {(time.perf_counter()-detected)*1000:.1f} ms from detection"
-                                )
+                            game_window = hwnd
+                        bounds = (pt.x, pt.y, width, height)
+                        if bounds != previous_bounds:
+                            log(f"client {width}x{height} at {pt.x},{pt.y} dpi={u.GetDpiForWindow(hwnd)}")
+                            previous_bounds = bounds
+                        fw, fh, x, y = movie.draw(index, (width, height), window, pt)
+                        if not visible and not position(
+                            window, -1, 0, 0, 0, 0, 0x0053
+                        ):
+                            raise c.WinError()
+                        visible = True
+                        last = index
+                        highest = max(highest, index)
+                        if first is None:
+                            first = index
+                            log(f"show {sources[clip].name} frame {index} display "
+                                f"{fw}x{fh} at {pt.x+x},{pt.y+y} "
+                                f"after {(time.perf_counter()-detected)*1000:.1f} ms from detection")
             elif visible:
+                movie.stats.focus_losses += 1
                 hidden(window, 0)
                 visible = False
-            time.sleep(0.003 if cap else 0.010)
+            time.sleep(0.003)
     except psutil.NoSuchProcess:
         pass
     finally:
-        if cap:
-            cap.release()
-        if surface:
-            surface.close()
+        if movie:
+            movie.close()
+            movie.stats.report(clip, detected)
         u.DestroyWindow(window)
         k.CloseHandle(handle)
 
