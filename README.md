@@ -4,7 +4,23 @@
 
 Play your original English Windows edition of *Return Fire* on Windows 11. The kit preserves the game's palette, keyboard controls and sharp pixel edges. The English ISO also supports an experimental wider battlefield and HD cinematics built from your own disc files.
 
-## Install and play
+## v0.3.0 Windows launcher preview
+
+Run **Return Fire Remastered.exe** in a writable folder on 64-bit Windows 11. Place it next to an existing **PrivateGame** folder to reuse a v0.2 installation, or choose the folder containing **RFIRE.BIN**. Keep each edition in a separate directory. Setup downloads and verifies cnc-ddraw unless you place the pinned **cnc-ddraw.zip** beside the EXE first. The launcher uses Windows .NET Framework and Windows PowerShell, with its scripts extracted into a local versioned folder.
+
+The EXE saves display mode, window size, filter and HD film preference to **Settings/launcher.xml**. Its latest session log is **Settings/last-run.log**. **Build HD films** uses the ISO installation and the optional tools listed below. The launcher can also use a compatible private Python environment under **Tools/python**. The game and third-party runtimes are supplied separately.
+
+### Move controls and progress
+
+1. Exit the game on the source PC. Press **Back up to folder** in the launcher. A timestamped XML file appears under **Profiles**.
+2. Close the launcher and copy the installation folder to the destination, or copy just that XML file to another installed kit.
+3. On the destination, close the game and use **Restore from file**. Check the filename before confirming. The launcher saves existing supported records to **Profiles** before replacing the corresponding categories. You can restore that backup to undo the transfer.
+
+The game still uses the current Windows user's registry across installations. The launcher transfers the 132-byte keyboard and joystick configuration plus recognised mission data under Levels (32-byte mission records, Active and Numb). Installation paths, device-specific settings and unrelated values are excluded. Controls and progress transfer only when you request it. The preview was tested with single-player data in an isolated registry key. Cross-PC and two-player transfers still need verification.
+
+To build from source, run `powershell.exe -NoProfile -File .\Build-Launcher.ps1` from this directory. The executable is written to **dist**. The v0.2 command-line launcher remains available.
+
+## Install and play the published v0.2.0 kit
 
 1. Download [the v0.2.0 Windows kit](https://github.com/twosharprocks/Return-Fire-Remastered/releases/download/v0.2.0/Return-Fire-Remastered-v0.2.0-Windows.zip) and extract the entire folder somewhere writable. If Windows blocks a ZIP you trust, open its Properties and select **Unblock** before extracting.
 2. Double-click **Play.cmd**. Select the folder containing **RFIRE.BIN**. For the ISO, mount or extract your disc image and select its root. For the RIP, extract the archive and select the inner game folder.

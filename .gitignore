@@ -12,3 +12,8 @@ PrivateGame/
 
 /HD-Cinematics/
 __pycache__/
+/Settings/
+/Profiles/
+/.launcher-*/
+/dist/
+/Tools/

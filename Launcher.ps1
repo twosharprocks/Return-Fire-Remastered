@@ -9,13 +9,15 @@ param(
     [switch]$BuildCinematics,
     [switch]$HDCinematics,
     [switch]$WidescreenTrial,
+    [switch]$PortableLauncher,
     [switch]$SetupOnly
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type 'using System.Runtime.InteropServices; public static class DisplayMode { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); }'
 [void][DisplayMode]::SetProcessDPIAware()
-$runtime = Join-Path $PSScriptRoot 'PrivateGame'
+$kitRoot = if ($PortableLauncher) { Split-Path -Parent $PSScriptRoot } else { $PSScriptRoot }
+$runtime = Join-Path $kitRoot 'PrivateGame'
 $cacheHash = '0B13AB89A64C9918189B1DADD449EF6ED3CB3B7B19CABD96D8ADBD95505BB908'
 $release = 'https://github.com/FunkyFr3sh/cnc-ddraw/releases/download/v7.1.0.0/cnc-ddraw.zip'
 $englishIsoHash = 'DC79163FC1C935CF3D4D8F7E68964F46990E439B41414960F2DA6C77EB1684E2'
@@ -30,7 +32,7 @@ try {
             $Source = $picker.SelectedPath
         }
         $mediaSource = if ($Source) { $Source } else { $runtime }
-        & python (Join-Path $PSScriptRoot 'build_cinematics.py') $mediaSource (Join-Path $PSScriptRoot 'HD-Cinematics')
+        & python (Join-Path $PSScriptRoot 'build_cinematics.py') $mediaSource (Join-Path $kitRoot 'HD-Cinematics')
         if ($LASTEXITCODE) { throw 'Cinematic conversion failed.' }
         return
     }
@@ -45,7 +47,7 @@ try {
         foreach ($name in 'RFIRE.BIN','ART\ART.CAR','SOUND','TITLE','WORLDS\1PLAYER') {
             if (!(Test-Path -LiteralPath (Join-Path $Source $name))) { throw "Missing $name in the selected PC game folder." }
         }
-        $stage = Join-Path $PSScriptRoot ('.setup-' + [guid]::NewGuid())
+        $stage = Join-Path $kitRoot ('.setup-' + [guid]::NewGuid())
         New-Item -ItemType Directory -Path $stage | Out-Null
         try {
             foreach ($name in 'ART','SOUND','TITLE','WORLDS','CONFIG.BIN','RFIRE.HLP','RFIRE.CNT') {
@@ -84,7 +86,7 @@ try {
         } finally {
             if (Test-Path -LiteralPath $stage) {
                 $resolved = (Resolve-Path -LiteralPath $stage).Path
-                if ((Split-Path $resolved) -eq $PSScriptRoot -and (Split-Path $resolved -Leaf) -match '^\.setup-[0-9a-f-]{36}$') { Remove-Item -LiteralPath $resolved -Recurse -Force }
+                if ((Split-Path $resolved) -eq $kitRoot -and (Split-Path $resolved -Leaf) -match '^\.setup-[0-9a-f-]{36}$') { Remove-Item -LiteralPath $resolved -Recurse -Force }
             }
         }
     }
@@ -101,7 +103,7 @@ try {
             $iso = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','') -eq $englishIsoHash
         } finally { $sha.Dispose() }
         $availableFilms = $iso -and !(('rf','win','win1','win2','win3') | Where-Object {
-            !(Test-Path -LiteralPath "$PSScriptRoot/HD-Cinematics/$_.mp4")
+            !(Test-Path -LiteralPath "$kitRoot/HD-Cinematics/$_.mp4")
         })
         $form = New-Object Windows.Forms.Form
         $form.Text = 'Return Fire Remastered'
@@ -138,7 +140,7 @@ try {
     $WidescreenTrial = $DisplayMode -eq 'Fullscreen16x9'
     if ($HDCinematics) {
         foreach ($film in 'rf','win','win1','win2','win3') {
-            if (!(Test-Path "$PSScriptRoot/HD-Cinematics/$film.mp4")) { throw 'Run Play.cmd -BuildCinematics first.' }
+            if (!(Test-Path "$kitRoot/HD-Cinematics/$film.mp4")) { throw 'Run Play.cmd -BuildCinematics first.' }
         }
         & python -c 'import cv2, psutil'
         if ($LASTEXITCODE) { throw 'HD playback requires opencv-python and psutil in your Python environment.' }
