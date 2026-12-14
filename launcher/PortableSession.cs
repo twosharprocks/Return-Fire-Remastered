@@ -262,7 +262,7 @@ public static class PortableSession
             try
             {
                 if (!Pending) return false;
-                if (new[]{"ReturnFireGame","ReturnFireMovieFix","ReturnFireWide","RFIRE"}.Any(n=>Process.GetProcessesByName(n).Length>0))
+                if (new[]{"RFKeys","ReturnFireClassic","ReturnFireGame","ReturnFireMovieFix","ReturnFireWide","RFIRE"}.Any(n=>Process.GetProcessesByName(n).Length>0))
                     throw new IOException("Close Return Fire before recovering a portable session.");
                 Finish(null,false);
                 return true;

@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Return Fire Remastered")]
 [assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyInformationalVersion("0.4.0-rc.1")]
+[assembly: AssemblyInformationalVersion("0.4.0-rc.2")]
 
 internal sealed partial class Launcher : Form
 {
@@ -30,7 +30,7 @@ internal sealed partial class Launcher : Form
     readonly ComboBox player = new ComboBox();
     string Player { get { return player.SelectedIndex<=0 ? "" : player.Text; } }
     readonly CheckBox hd = new CheckBox();
-    readonly Button play, build;
+    readonly Button play, build, controls;
     readonly Label edition, status;
     bool installed, iso, available, busy, loading;
     bool preferWide, preferHd = true;
@@ -105,7 +105,9 @@ internal sealed partial class Launcher : Form
             }
         player.SelectedIndex=0;
         ActionButton("New profile",346,345,150,33).Click+=(s,e)=>NewPlayer();
-        ActionButton("Verify installation",24,420,472,34).Click+=async (s,e)=>await Verify();
+        controls=ActionButton("&Keyboard && joystick",24,420,230,34);
+        controls.Click+=async (s,e)=>await Run(false,true);
+        ActionButton("Verify installation",266,420,230,34).Click+=async (s,e)=>await Verify();
         ActionButton("Back up to folder",24,382,230,33).Click += (s,e) => Transfer(false);
         ActionButton("Restore from file",266,382,230,33).Click += (s,e) => Transfer(true);
         status = Caption("",24,459,472,58,muted);
@@ -231,6 +233,7 @@ internal sealed partial class Launcher : Form
         using (var sha = SHA256.Create())
         using (var file = File.OpenRead(Game)) hash = BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
         iso = hash == IsoHash;
+        controls.Enabled = iso || hash == RipHash;
         edition.Text = !installed ? "First setup" : iso ? "English ISO" : hash == RipHash ? "English RIP" : "Original Windows edition";
         display.Items.Clear();
         display.Items.Add("Original 4:3 window");

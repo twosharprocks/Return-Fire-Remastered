@@ -4,7 +4,7 @@
 
 Play your original English Windows edition of *Return Fire* on Windows 11. The kit preserves the game's palette, keyboard controls and sharp pixel edges. The English ISO also supports an experimental wider battlefield and HD cinematics built from your own disc files.
 
-## Install v0.4.0-rc.1 on Windows 11 (64-bit)
+## Install v0.4.0-rc.2 on Windows 11 (64-bit)
 
 1. Use the candidate Windows ZIP. Extract the whole folder to a writable local directory. The ZIP contains the launcher and documentation. Supply your own English Windows game files.
 2. Open **Return Fire Remastered.exe** and click **Choose game folder**. Select the folder containing **RFIRE.BIN** at the root of your mounted or extracted ISO, or inside your extracted RIP. Keep the two editions in separate folders.
@@ -13,6 +13,12 @@ Play your original English Windows edition of *Return Fire* on Windows 11. The k
 **Upgrading from v0.3.0 or a preview?** Close the game and launcher. Back up the folder, then copy the new EXE beside your existing **PrivateGame** folder. Keep **HD-Cinematics**, **Settings**, **Profiles** and any private **Tools** folder in place. Existing films work without rebuilding. If you use **Play.cmd**, update its accompanying scripts too.
 
 First setup imports the game to **PrivateGame** and verifies a pinned cnc-ddraw download. For offline setup put the original [cnc-ddraw 7.1.0.0 archive](https://github.com/FunkyFr3sh/cnc-ddraw/releases/tag/v7.1.0.0) beside the EXE as **cnc-ddraw.zip**. Later launches work offline. Keep a drive letter available from S through Z. The launcher uses Windows PowerShell and .NET Framework, and unpacks its scripts into a versioned local folder.
+
+### Change controls
+
+Select your player, then choose **Keyboard & joystick** (Alt+K) before pressing Play. Select **1-Player** or **2-Player**, choose a vehicle and click a key field. Press the new key and confirm both dialogs with **OK**. Keep the same player selected when you launch. The original editor requires the matching English Config.bin. Changes are logged in Settings/controls.log without the key values.
+
+The mouse can now reach **Options → Config** during play. RC2 creates compatible working copies of the original editor locally and leaves the imported game and Config.bin intact.
 
 ### Portable saves and installation checks
 
@@ -85,7 +91,7 @@ Run these commands in the kit folder. To build the EXE from the repository, run 
 
 ## Tested on Windows 11
 
-On White-Badger, upgrading copies of both v0.3.0 installations to RC1 retained display settings and a manual backup. Verification matched 297 ISO and 273 RIP files. Both editions launched in portable mode and restored Windows records after exit. The isolated tests covered deep paths, partial restores, changed saves, reloads and locked files. Full mission testing of RC1 on a second PC is pending.
+On White-Badger, upgrading copies of both v0.3.0 installations to RC1 retained display settings and a manual backup. Verification matched 297 ISO and 273 RIP files. Both editions launched in portable mode and restored Windows records after exit. The isolated tests covered deep paths, partial restores, changed saves, reloads and locked files. Full mission testing of RC2 is pending.
 
 The v0.3.0 launcher opened a fresh RIP import in a 1100×825 window and a fresh ISO import in 1920×1080 fullscreen with Sharp. The HD title started on frame zero and matched the source in a screen capture. The two short studio clips still skipped some frames. A separate timing test using a real victory film and a simulated game clock rendered all 177 frames, with equal side margins. The updated victory transition and visual quality still need confirmation in a full mission on the second PC.
 

@@ -27,7 +27,7 @@ internal sealed partial class Launcher
                 if (!owned) throw new InvalidOperationException("Close Return Fire before transferring a profile.");
                 try
                 {
-                    if (new [] {"ReturnFireGame","ReturnFireMovieFix","ReturnFireWide"}.Any(n => Process.GetProcessesByName(n).Length > 0))
+                    if (new [] {"RFKeys","ReturnFireClassic","ReturnFireGame","ReturnFireMovieFix","ReturnFireWide"}.Any(n => Process.GetProcessesByName(n).Length > 0))
                         throw new InvalidOperationException("Close the game first so progress is saved.");
                     if (PortableSession.Pending)throw new InvalidOperationException("Reopen the launcher to recover the interrupted session.");
                     string selected=Player=="" ? null : PortableSession.FileFor(Root,Player);
@@ -126,17 +126,18 @@ internal sealed partial class Launcher
             var output = worker.StandardOutput.ReadToEndAsync();
             string errors = worker.StandardError.ReadToEnd();
             worker.WaitForExit();
+            string logName=args.StartsWith("-ControlsOnly")?"controls.log":"last-run.log";
             string log = output.Result + Environment.NewLine + errors;
-            File.WriteAllText(Path.Combine(Root,"Settings","last-run.log"),log);
+            File.WriteAllText(Path.Combine(Root,"Settings",logName),log);
             if (worker.ExitCode != 0)
             {
                 string recovery=log.Split('\n').FirstOrDefault(line=>line.StartsWith("Recovery copy: "));
-                throw new InvalidOperationException((recovery??"See Settings\\last-run.log for details.")+"\n\n"+log.Substring(0,Math.Min(600,log.Length)));
+                throw new InvalidOperationException((recovery??"See Settings\\"+logName+" for details.")+"\n\n"+log.Substring(0,Math.Min(600,log.Length)));
             }
         }
     }
 
-    async Task Run(bool building)
+    async Task Run(bool building, bool configuring=false)
     {
         if (busy) return;
         bool setup = !installed;
@@ -150,6 +151,7 @@ internal sealed partial class Launcher
                 if (File.Exists(Path.Combine(Root,"cnc-ddraw.zip"))) args += " -WrapperZip \"" + Path.Combine(Root,"cnc-ddraw.zip") + "\"";
             }
         }
+        else if (configuring) args = "-ControlsOnly" + (Player=="" ? "" : " -Player \""+Player+"\"");
         else if (building) args = "-BuildCinematics";
         else
         {

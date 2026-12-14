@@ -1,4 +1,9 @@
-# v0.4.0-rc.1 release notes
+# v0.4.0-rc.2 release notes
+
+RC2 adds a launcher shortcut for keyboard and joystick setup and releases
+the cursor so the original Options menu is accessible. The launcher checks
+both the input and output hashes when adapting the English configuration
+utility for Windows 11. Physical joystick testing is still pending.
 
 From source, build the Windows launcher with Build-Launcher.ps1. Sharp is still the default.
 Pixel Perfect selects whole-number scaling in cnc-ddraw. The CLI uses
