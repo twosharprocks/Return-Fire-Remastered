@@ -67,6 +67,52 @@ class SessionTests
                 for(int i=3;i<=11;i++)PortableSession.Write(file,Sample(i));
                 Require(Directory.GetFiles(Path.Combine(root,"Profiles","Portable","History","Player-One")).Length==5,"five rolling backups");
                 Match(PortableSession.Read(PortableSession.FileFor(root,"Two")),1);
+                var controls=Sample(12);
+                controls.Elements().Where(e=>!Profiles.ControlsOnlyRecord(e)).Remove();
+                PortableSession.Import(file,controls);
+                var after=PortableSession.Read(file);
+                Require(after.Elements().Count()==3 && after.Elements().Single(Profiles.ControlsOnlyRecord).Value==controls.Elements().Single().Value &&
+                    after.Elements().Any(e=>(int?)e.Attribute("number")==11),"controls-only import preserves missions");
+                var missions=Sample(13);
+                missions.Elements().Where(Profiles.ControlsOnlyRecord).Remove();
+                PortableSession.Import(file,missions);
+                after=PortableSession.Read(file);
+                Require(after.Elements().Count()==3 && after.Elements().Single(Profiles.ControlsOnlyRecord).Value==controls.Elements().Single().Value &&
+                    after.Elements().Any(e=>(int?)e.Attribute("number")==13),"missions-only import preserves controls");
+                PortableSession.Import(file,Sample(11));
+                Match(PortableSession.Read(file),11);
+                string folder=Path.Combine(root,new string('x',Math.Max(1,142-root.Length))+" test");
+                const string longest="Final test 1234567890123";
+                var deep=PortableSession.FileFor(folder,longest);
+                PortableSession.Start(hive,local,folder,longest);
+                Profiles.ReplaceAll(hive,Sample(19));
+                PortableSession.End(hive,local,folder,true);
+                Match(PortableSession.Read(deep),19);
+                PortableSession.Start(hive,local,folder,longest);
+                Match(Profiles.Capture(hive),19);
+                PortableSession.End(hive,local,folder,true);
+                Require(longest.Length==24 && Directory.GetFiles(Path.Combine(folder,"Profiles","Portable","History","Player-"+longest)).Length==1,
+                    "deep path and 24-character name, changed save followed by reload");
+                Match(Profiles.Capture(hive),1);
+                PortableSession.Start(hive,local,root,"One");
+                Profiles.ReplaceAll(hive,Sample(22));
+                blocked=false;
+                using(var locked=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+                {
+                    try{PortableSession.End(hive,local,root,true);}
+                    catch(IOException e){blocked=e.Message.Contains("Recovery copy:");}
+                }
+                Match(Profiles.Capture(hive),1);
+                Match(PortableSession.Read(file),11);
+                Require(blocked && Directory.GetFiles(local,"Interrupted-*.xml").Any(f=>Profiles.Same(PortableSession.Read(f),Sample(22))),
+                    "locked destination leaves last good save, recovered change and Windows data intact");
+                File.SetAttributes(file,FileAttributes.ReadOnly);
+                blocked=false;
+                try{PortableSession.Start(hive,local,root,"One");}
+                catch(IOException){blocked=true;}
+                finally{File.SetAttributes(file,FileAttributes.Normal);}
+                Require(blocked && !File.Exists(Path.Combine(local,"pending.xml")) && Profiles.Same(Profiles.Capture(hive),Sample(1)),
+                    "read-only save rejected before session");
                 Profiles.ReplaceAll(hive,new XElement("ReturnFireProfile",new XAttribute("version",1)));
                 PortableSession.Start(hive,local,root,"One");
                 Match(Profiles.Capture(hive),11);

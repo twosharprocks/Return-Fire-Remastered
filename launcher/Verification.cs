@@ -103,6 +103,7 @@ internal sealed partial class Launcher
         if(PortableSession.Pending)errors.Add("Pending recovery. Close Return Fire and reopen the launcher.");
         problems=errors.Count;
         report.AddRange(errors);
+        report.Add("Verification issues="+problems);
         return String.Join(Environment.NewLine,report);
     }
 

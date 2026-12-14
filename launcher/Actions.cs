@@ -47,7 +47,10 @@ internal sealed partial class Launcher
                         Profiles.Validate(profile);
                         if (selected!=null)
                         {
-                            if(MessageBox.Show(this,"Replace portable profile "+Player+" with this file? Windows progress will stay unchanged.",Text,
+                            bool controls=profile.Elements().Any(Profiles.ControlsOnlyRecord);
+                            bool missions=profile.Elements().Any(e=>!Profiles.ControlsOnlyRecord(e));
+                            string what=controls && missions ? "controls and missions" : controls ? "controls only" : "missions only";
+                            if(MessageBox.Show(this,"Restore "+what+" to "+Player+"? Categories absent from the file and your Windows profile will stay unchanged.",Text,
                                MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
                             if(File.Exists(selected))
                             {
@@ -57,9 +60,13 @@ internal sealed partial class Launcher
                                 catch(InvalidDataException) { invalid=true; }
                                 catch(FormatException) { invalid=true; }
                                 catch(OverflowException) { invalid=true; }
-                                if(invalid) File.Move(selected,selected+"."+Guid.NewGuid().ToString("N")+".damaged");
+                                if(invalid)
+                                {
+                                    if (!controls || !missions) throw new InvalidDataException("Cannot merge with a damaged profile. Restore a full backup or use a new slot.");
+                                    File.Move(selected,Path.Combine(Path.GetDirectoryName(selected),Path.GetRandomFileName()+".damaged"));
+                                }
                             }
-                            PortableSession.Write(selected,profile);
+                            PortableSession.Import(selected,profile);
                             status.Text="Portable profile restored. Windows records unchanged.";
                             return;
                         }
@@ -122,7 +129,10 @@ internal sealed partial class Launcher
             string log = output.Result + Environment.NewLine + errors;
             File.WriteAllText(Path.Combine(Root,"Settings","last-run.log"),log);
             if (worker.ExitCode != 0)
-                throw new InvalidOperationException("See Settings\\last-run.log for details.\n\n" + log.Substring(0,Math.Min(600,log.Length)));
+            {
+                string recovery=log.Split('\n').FirstOrDefault(line=>line.StartsWith("Recovery copy: "));
+                throw new InvalidOperationException((recovery??"See Settings\\last-run.log for details.")+"\n\n"+log.Substring(0,Math.Min(600,log.Length)));
+            }
         }
     }
 

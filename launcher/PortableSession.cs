@@ -38,21 +38,68 @@ public static class PortableSession
         return data;
     }
 
+    static string History(string file)
+    {
+        return Path.Combine(Path.GetDirectoryName(file),"History",Path.GetFileNameWithoutExtension(file));
+    }
+
+    static void Preflight(string file)
+    {
+        try
+        {
+            // Probe both directories, including a name as long as a history entry.
+            // Do not enter a game with a slot that we already know cannot be saved.
+            foreach (var dir in new[]{Path.GetDirectoryName(file),History(file)})
+            {
+                Directory.CreateDirectory(dir);
+                string probe = Path.Combine(dir,Guid.NewGuid().ToString("N").Substring(0,19)+".tmp");
+                using (new FileStream(probe,FileMode.CreateNew,FileAccess.Write,FileShare.None,
+                                      4096,FileOptions.DeleteOnClose)) {}
+            }
+            if (File.Exists(file) && (File.GetAttributes(file)&FileAttributes.ReadOnly)!=0)
+                throw new IOException("Profile is read-only.");
+        }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException)) throw;
+            throw new IOException("Cannot write the profile or its history. Use a shorter, writable installation path. "+e.Message,e);
+        }
+    }
+
+    internal static void Import(string file, XElement incoming)
+    {
+        Profiles.Validate(incoming);
+        Write(file,File.Exists(file) ? Profiles.Merge(Read(file),incoming) : incoming);
+    }
+
     internal static void Write(string file, XElement data)
     {
         Profiles.Validate(data);
-        if (File.Exists(file))
+        XElement previous = File.Exists(file) ? Read(file) : null;
+        if (previous!=null && Profiles.Same(previous,data)) return;
+        var folder = History(file);
+        if (previous!=null)
         {
-            var previous = Read(file);
-            if (XNode.DeepEquals(previous,data)) return;
-            var folder = Path.Combine(Path.GetDirectoryName(file),"History",Path.GetFileNameWithoutExtension(file));
-            Profiles.Save(previous,Path.Combine(folder,DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff")+"-"+Guid.NewGuid().ToString("N")+".xml"));
-            Profiles.Save(data,file);
-            foreach (var old in Directory.GetFiles(folder,"*.xml").Where(f =>
-                Regex.IsMatch(Path.GetFileName(f),@"^\d{8}-\d{6}-\d{7}-[a-f0-9]{32}\.xml$"))
-                .OrderByDescending(f=>f).Skip(5)) File.Delete(old);
+            long ticks=DateTime.UtcNow.Ticks;
+            string path;
+            do { path=Path.Combine(folder,(ticks++).ToString("D19")+".xml"); } while(File.Exists(path));
+            Profiles.Save(previous,path);
         }
-        else Profiles.Save(data,file);
+        // Random revision allows one test run to confirm the next load without
+        // returning profile contents, the profile name or a fingerprint of the data.
+        var copy=new XElement(data);
+        copy.SetAttributeValue("revision",Guid.NewGuid().ToString("N"));
+        Profiles.Save(copy,file);
+        if (previous==null) return;
+        foreach (var old in Directory.GetFiles(folder,"*.xml").Where(f =>
+            Regex.IsMatch(Path.GetFileName(f),@"^(?:\d{19}|\d{8}-\d{6}-\d{7}-[a-f0-9]{32})\.xml$"))
+            .OrderByDescending(f=>File.GetLastWriteTimeUtc(f)).ThenByDescending(f=>f).Skip(5)) File.Delete(old);
+    }
+
+    static string Revision(XElement data)
+    {
+        Guid id;
+        return Guid.TryParseExact((string)data.Attribute("revision"),"N",out id) ? id.ToString("N") : "legacy";
     }
 
     static XElement Snapshot(RegistryKey hive)
@@ -83,12 +130,19 @@ public static class PortableSession
         var state = Snapshot(hive);
         var original = state.Element("ReturnFireProfile");
         var file = FileFor(root,name);
+        Preflight(file);
+        bool existing = File.Exists(file);
+        if (!existing && original.HasElements) Write(file,original);
         var selected = File.Exists(file) ? Read(file) : original;
-        if (!File.Exists(file) && selected.HasElements) Write(file,selected);
         state.SetAttributeValue("runtime",Path.GetFullPath(Path.Combine(root,"PrivateGame")));
         state.SetAttributeValue("profile",name);
         Profiles.Save(state,journal);
-        try { Profiles.ReplaceAll(hive,selected); }
+        try
+        {
+            Profiles.ReplaceAll(hive,selected);
+            if (!Profiles.Same(selected,Profiles.Capture(hive))) throw new IOException("Profile read-back failed.");
+            Console.WriteLine("Profile load="+(existing?"existing":"seed")+" verified=True revision="+Revision(selected));
+        }
         catch { RestoreHost(hive,local); throw; }
     }
 
@@ -160,22 +214,34 @@ public static class PortableSession
             if (data.HasElements)
             {
                 Profiles.Validate(data);
-                if (success) Write(FileFor(root,id),data);
+                if (success)
+                {
+                    string slot=FileFor(root,id);
+                    bool changed=!File.Exists(slot) || !Profiles.Same(Read(slot),data);
+                    Write(slot,data);
+                    var saved=Read(slot);
+                    if (!Profiles.Same(saved,data)) throw new IOException("Profile save read-back failed.");
+                    Console.WriteLine("Profile save="+(changed?"changed":"unchanged")+" verified=True revision="+Revision(saved));
+                }
                 else SaveInterrupted(local,id,data);
             }
         }
-        catch
+        catch (Exception error)
         {
-            if (data.HasElements) SaveInterrupted(local,id,data);
-            throw;
+            if (!success || !data.HasElements) throw;
+            string path=SaveInterrupted(local,id,data);
+            throw new IOException("Portable save failed. Recovery copy: "+path+" ("+error.Message+")",error);
         }
         finally { RestoreHost(hive,local); }
     }
 
-    static void SaveInterrupted(string local,string name,XElement data)
+    static string SaveInterrupted(string local,string name,XElement data)
     {
         if (!Valid(name)) throw new InvalidDataException("Invalid recovery profile name.");
-        Profiles.Save(data,Path.Combine(local,"Interrupted-"+name+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff")+".xml"));
+        string path=Path.Combine(local,"Interrupted-"+name+"-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff")+".xml");
+        Profiles.Save(data,path);
+        Console.WriteLine("Recovery copy: "+path);
+        return path;
     }
 
     public static void Finish(string root,bool success)

@@ -16,18 +16,20 @@ internal static class Profiles
     internal static void Save(XElement document, string file)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file));
-        string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string temp = Path.Combine(Path.GetDirectoryName(file),Path.GetRandomFileName());
+        bool created = false;
         try
         {
             using (var stream = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             {
+                created = true;
                 document.Save(stream);
                 stream.Flush(true);
             }
             if (File.Exists(file)) File.Replace(temp, file, null);
             else File.Move(temp, file);
         }
-        finally { if (File.Exists(temp)) File.Delete(temp); }
+        finally { if (created && File.Exists(temp)) File.Delete(temp); }
     }
 
     internal static XElement Load(string file)
@@ -119,6 +121,33 @@ internal static class Profiles
         }
     }
 
+    internal static bool ControlsOnlyRecord(XElement entry)
+    {
+        return (string)entry.Attribute("path") == "Configuration";
+    }
+
+    internal static bool Same(XElement a, XElement b)
+    {
+        Func<XElement,string> key = e => (string)e.Attribute("path") + "\0" + (string)e.Attribute("name");
+        var values = a.Elements().ToDictionary(key, e=>Data(e),StringComparer.OrdinalIgnoreCase);
+        if (values.Count != b.Elements().Count()) return false;
+        foreach (var record in b.Elements())
+        {
+            object value;
+            if (!values.TryGetValue(key(record),out value) ||
+                !System.Collections.StructuralComparisons.StructuralEqualityComparer.Equals(value,Data(record))) return false;
+        }
+        return true;
+    }
+
+    internal static XElement Merge(XElement current, XElement incoming)
+    {
+        Validate(incoming);
+        var categories = new HashSet<bool>(incoming.Elements().Select(ControlsOnlyRecord));
+        return new XElement("ReturnFireProfile",new XAttribute("version",1),
+            current.Elements().Where(e=>!categories.Contains(ControlsOnlyRecord(e))),incoming.Elements());
+    }
+
     // Full portable sessions must also put an initially empty Windows profile back.
     internal static void ReplaceAll(RegistryKey hive, XElement target)
     {
@@ -133,8 +162,8 @@ internal static class Profiles
         var previous = Capture(hive);
         if (previous.HasElements) Save(previous, backup);
         // A controls-only transfer must leave the destination campaign intact, and vice versa.
-        var included = new HashSet<bool>(profile.Elements().Select(e => (string)e.Attribute("path") == "Configuration"));
-        var replaced = new XElement("Records", previous.Elements().Where(e => included.Contains((string)e.Attribute("path") == "Configuration")));
+        var included = new HashSet<bool>(profile.Elements().Select(ControlsOnlyRecord));
+        var replaced = new XElement("Records", previous.Elements().Where(e => included.Contains(ControlsOnlyRecord(e))));
         using (var root = hive.CreateSubKey(Game))
         {
             try { Apply(root, replaced, profile); }

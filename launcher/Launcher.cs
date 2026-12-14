@@ -13,6 +13,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Return Fire Remastered")]
 [assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyInformationalVersion("0.4.0-rc.1")]
 
 internal sealed partial class Launcher : Form
 {

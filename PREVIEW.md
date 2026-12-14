@@ -1,6 +1,6 @@
-# v0.4.0 development preview
+# v0.4.0-rc.1 release notes
 
-Build the Windows launcher with Build-Launcher.ps1. Sharp is still the default.
+From source, build the Windows launcher with Build-Launcher.ps1. Sharp is still the default.
 Pixel Perfect selects whole-number scaling in cnc-ddraw. The CLI uses
 `-Filter PixelPerfect`. A 1920x1080 desktop with a conventional menu allows
 a centred 1712x960 image for the 856x480 surface. Expect larger borders.
@@ -31,17 +31,18 @@ frame counter remains authoritative, including when the player skips a film.
 ## Portable player profiles and recovery
 
 Use the desktop executable named Return Fire Remastered.exe. Standard installations
-start with Windows (shared). The private trial selects Field Test deliberately.
+start with Windows (shared).
 Choose Portable or create a named slot. On first play a missing slot copies
 the current account's supported controls and mission records. New slots are
 independent copies, not blank campaigns. Each installation uses its own
 Profiles/Portable directory. Close the launcher before copying the folder.
 
 On a clean exit the launcher writes the selected XML atomically and retains
-up to five previous changed versions in its History folder. Manual restore
-in portable mode replaces that slot. A controls-only file is a partial
-profile and will not bring along campaign progress. In Windows mode manual
-restore keeps the original category-based behaviour.
+up to five previous changed versions in its History folder. Restoring controls alone preserves existing mission progress and vice versa.
+Short temporary and history filenames reduce failures in deep folders. The
+launcher checks write access before play. If that fails, try a shorter writable
+path. Settings/last-run.log distinguishes the initial copy from verified
+reloads and records changed or unchanged saves.
 
 In portable mode the game still needs temporary access to the Windows game
 registry. A recovery journal under %LOCALAPPDATA%\Return Fire Remastered\Recovery
