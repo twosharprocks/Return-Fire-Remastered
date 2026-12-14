@@ -348,7 +348,7 @@ try {
     }
     $display = @('[ddraw]',"width=$width","height=$height") + $windowSettings + $scaling
     ($display + $graphics + @("fake_mode=$mode",'savesettings=0','resizable=false','adjmouse=true','devmode=true') + $placement) | Set-Content -LiteralPath (Join-Path $runtime 'ddraw.ini') -Encoding ASCII
-    Write-Output "v0.4.0-rc.2 desktop ${desktopWidth}x${desktopHeight} dpi=$dpi scale=$([math]::Round(100*$dpi/96))%"
+    Write-Output "v0.4.0 desktop ${desktopWidth}x${desktopHeight} dpi=$dpi scale=$([math]::Round(100*$dpi/96))%"
     Write-Output "mode=$DisplayMode target=${width}x${height} surface=$mode filter=$Filter $($graphics -join ' ') hd=$HDCinematics"
     $success = $false
     if ($Player) { [PortableSession]::Begin($kitRoot,$Player) }

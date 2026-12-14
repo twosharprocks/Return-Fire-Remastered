@@ -1,6 +1,6 @@
-# v0.4.0-rc.2 release notes
+# v0.4.0 release notes
 
-RC2 adds a launcher shortcut for keyboard and joystick setup and releases
+Version 0.4.0 adds a launcher shortcut for keyboard and joystick setup and releases
 the cursor so the original Options menu is accessible. The launcher checks
 both the input and output hashes when adapting the English configuration
 utility for Windows 11. Physical joystick testing is still pending.
@@ -21,7 +21,7 @@ directory containing PrivateGame and HD-Cinematics.
     python benchmark.py "C:\Games\Return Fire Remastered"
 
 The benchmark displays two silent passes of the 177-frame win1 film and the
-victory emblem. Escape cancels. Both use the preview compositor. Pass A
+victory emblem. Escape cancels. Both use the playback compositor. Pass A
 prepares frames synchronously. B uses the same bounded three-frame lookahead
 as live playback. Compare distinct frames, first-frame delay, prepare_wait_ms
 and interval_ms. The nominal frame period is 66.7 ms. Cache warm-up can

@@ -4,9 +4,9 @@
 
 Play your original English Windows edition of *Return Fire* on Windows 11. The kit preserves the game's palette, keyboard controls and sharp pixel edges. The English ISO also supports an experimental wider battlefield and HD cinematics built from your own disc files.
 
-## Install v0.4.0-rc.2 on Windows 11 (64-bit)
+## Install v0.4.0 on Windows 11 (64-bit)
 
-1. Use the candidate Windows ZIP. Extract the whole folder to a writable local directory. The ZIP contains the launcher and documentation. Supply your own English Windows game files.
+1. [Download the Windows ZIP](https://github.com/twosharprocks/Return-Fire-Remastered/releases/download/v0.4.0/Return-Fire-Remastered-v0.4.0-Windows.zip). Extract the whole folder to a writable local directory. The ZIP contains the launcher and documentation. Supply your own English Windows game files.
 2. Open **Return Fire Remastered.exe** and click **Choose game folder**. Select the folder containing **RFIRE.BIN** at the root of your mounted or extracted ISO, or inside your extracted RIP. Keep the two editions in separate folders.
 3. Select a display mode and click **Play**. The launcher starts with the original 4:3 window and Sharp filtering. It remembers your display, window size, filter and HD preference in **Settings/launcher.xml**.
 
@@ -18,13 +18,13 @@ First setup imports the game to **PrivateGame** and verifies a pinned cnc-ddraw 
 
 Select your player, then choose **Keyboard & joystick** (Alt+K) before pressing Play. Select **1-Player** or **2-Player**, choose a vehicle and click a key field. Press the new key and confirm both dialogs with **OK**. Keep the same player selected when you launch. The original editor requires the matching English Config.bin. Changes are logged in Settings/controls.log without the key values.
 
-The mouse can now reach **Options → Config** during play. RC2 creates compatible working copies of the original editor locally and leaves the imported game and Config.bin intact.
+The mouse can now reach **Options → Config** during play. The launcher creates compatible working copies of the original editor locally and leaves the imported game and Config.bin intact.
 
 ### Portable saves and installation checks
 
 The desktop launcher defaults to **Windows (shared)** on upgrade. Select **Portable** or create a named player to keep automatic saves under **Profiles/Portable**. First play copies supported Windows records. Exit normally before moving the folder. The launcher keeps five previous changed saves per player in **History**. A partial restore updates only the supplied category in an existing save.
 
-Click **Verify installation** to check known game files, the wrapper, installed HD clips and the selected profile. See **Settings/verification.txt** for issues. After an interruption reopen the launcher on the same PC before playing again. Check the recovery message for a separate copy of interrupted data. See [candidate notes](PREVIEW.md) for limits, Pixel Perfect scaling and cinematic improvements.
+Click **Verify installation** to check known game files, the wrapper, installed HD clips and the selected profile. See **Settings/verification.txt** for issues. After an interruption reopen the launcher on the same PC before playing again. Check the recovery message for a separate copy of interrupted data. See [v0.4.0 notes](RELEASE-NOTES.md) for limits, Pixel Perfect scaling and cinematic improvements.
 
 ### Manual transfer
 
@@ -91,9 +91,9 @@ Run these commands in the kit folder. To build the EXE from the repository, run 
 
 ## Tested on Windows 11
 
-On White-Badger, upgrading copies of both v0.3.0 installations to RC1 retained display settings and a manual backup. Verification matched 297 ISO and 273 RIP files. Both editions launched in portable mode and restored Windows records after exit. The isolated tests covered deep paths, partial restores, changed saves, reloads and locked files. Full mission testing of RC2 is pending.
+The v0.4.0 release candidates were tested on two 1920×1080 Windows 11 PCs at 100% and 150% display scaling. Both editions retained changed keyboard bindings in portable mode and restored the original Windows player records after exit. All 12 isolated save and recovery checks passed on both machines. Upgrading copies of v0.3.0 retained display settings and an existing manual backup.
 
-The v0.3.0 launcher opened a fresh RIP import in a 1100×825 window and a fresh ISO import in 1920×1080 fullscreen with Sharp. The HD title started on frame zero and matched the source in a screen capture. The two short studio clips still skipped some frames. A separate timing test using a real victory film and a simulated game clock rendered all 177 frames, with equal side margins. The updated victory transition and visual quality still need confirmation in a full mission on the second PC.
+On the English ISO, completing The Cakewalk triggered the HD victory film. The player logged all 177 frames from 0 through 176 with no skips or focus losses. The tester confirmed centred playback with sound and the victory emblem. Physical joysticks and two-player progress still need testing.
 
 During v0.2 testing both editions launched through the display picker in a 4:3 window. The ISO also launched in borderless fullscreen on a 1920×1080 desktop. On The Cakewalk, the wider view showed additional terrain on both sides and the HUD remained centred after switching to the jeep. Returning the flag automatically played the HD victory film. The visible frame matched the local HD source, and the player confirmed the restored emblem, clean playback and correct framing.
 
