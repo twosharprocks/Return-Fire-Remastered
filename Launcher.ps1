@@ -10,6 +10,7 @@ param(
     [switch]$HDCinematics,
     [switch]$WidescreenTrial,
     [switch]$PortableLauncher,
+    [string]$Player,
     [switch]$SetupOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -41,7 +42,15 @@ $release = 'https://github.com/FunkyFr3sh/cnc-ddraw/releases/download/v7.1.0.0/c
 $englishIsoHash = 'DC79163FC1C935CF3D4D8F7E68964F46990E439B41414960F2DA6C77EB1684E2'
 $mutex = New-Object System.Threading.Mutex($false,'Local\ReturnFireHDLauncher')
 try {
-    if (!$mutex.WaitOne(0)) { throw 'Another launcher is already running.' }
+    try { $owned = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $owned = $true }
+    if (!$owned) { throw 'Another launcher is already running.' }
+    if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Return Fire Remastered\Recovery\pending.xml')) {
+        throw 'Open the desktop launcher to recover an interrupted session first.'
+    }
+    if ($Player) {
+        if (!$PortableLauncher) { throw 'Portable profiles require the desktop launcher.' }
+        [void][Reflection.Assembly]::LoadFrom((Join-Path $kitRoot 'Return Fire Remastered.exe'))
+    }
     if ($BuildCinematics) {
         if (!$Source -and !(Test-Path "$runtime/Title/rf.stm")) {
             $picker = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -109,7 +118,7 @@ try {
         }
     }
     if ($SetupOnly) { return }
-    if (Get-Process -Name ReturnFireGame,ReturnFireMovieFix,ReturnFireWide -ErrorAction SilentlyContinue) { throw 'Close the running Return Fire game before launching this edition.' }
+    if (Get-Process -Name ReturnFireGame,ReturnFireMovieFix,ReturnFireWide,RFIRE -ErrorAction SilentlyContinue) { throw 'Close the running Return Fire game before launching this edition.' }
     if ($WidescreenTrial -and $DisplayMode -eq 'Windowed4x3') {
         throw 'Choose one display mode. -WidescreenTrial selects Fullscreen16x9.'
     }
@@ -268,9 +277,16 @@ try {
     ($display + $graphics + @("fake_mode=$mode",'savesettings=0','resizable=false','adjmouse=true') + $placement) | Set-Content -LiteralPath (Join-Path $runtime 'ddraw.ini') -Encoding ASCII
     Write-Output "v0.4.0-preview desktop ${desktopWidth}x${desktopHeight} dpi=$dpi scale=$([math]::Round(100*$dpi/96))%"
     Write-Output "mode=$DisplayMode target=${width}x${height} surface=$mode filter=$Filter $($graphics -join ' ') hd=$HDCinematics"
+    $success = $false
+    if ($Player) { [PortableSession]::Begin($kitRoot,$Player) }
+    try {
     $drive = $null
     foreach ($letter in 'S','T','U','V','W','X','Y','Z') {
         $candidate = $letter + ':'
+        if ($Player) {
+            if ([IO.Directory]::Exists($candidate + '\')) { continue }
+            [PortableSession]::RecordDrive($candidate)
+        }
         & subst.exe $candidate $runtime 2>$null | Out-Null
         if ($LASTEXITCODE -eq 0) { $drive = $candidate; break }
     }
@@ -310,5 +326,12 @@ try {
             }
         } finally { $p.WaitForExit() }
         if ($p.ExitCode -ne 0) { throw "Return Fire exited with code $($p.ExitCode)." }
-    } finally { & subst.exe $drive /d | Out-Null }
+        $success = $true
+    } finally { if (!$Player) { & subst.exe $drive /d | Out-Null } }
+    } finally {
+        if ($Player) {
+            [PortableSession]::Finish($kitRoot,$success)
+            Write-Output "Portable session complete. Windows profile restored. Clean exit=$success"
+        }
+    }
 } finally { $mutex.Dispose() }

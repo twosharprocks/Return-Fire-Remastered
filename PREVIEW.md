@@ -27,3 +27,49 @@ In a live run, check Settings/last-run.log for the first index, missed frames,
 focus losses, probe latency and stage timings. File queries run in a separate
 thread. During a movie only its handle is checked until it closes. The original
 frame counter remains authoritative, including when the player skips a film.
+
+## Portable player profiles and recovery
+
+Use the desktop executable named Return Fire Remastered.exe. Standard installations
+start with Windows (shared). The private trial selects Field Test deliberately.
+Choose Portable or create a named slot. On first play a missing slot copies
+the current account's supported controls and mission records. New slots are
+independent copies, not blank campaigns. Each installation uses its own
+Profiles/Portable directory. Close the launcher before copying the folder.
+
+On a clean exit the launcher writes the selected XML atomically and retains
+up to five previous changed versions in its History folder. Manual restore
+in portable mode replaces that slot. A controls-only file is a partial
+profile and will not bring along campaign progress. In Windows mode manual
+restore keeps the original category-based behaviour.
+
+In portable mode the game still needs temporary access to the Windows game
+registry. A recovery journal under %LOCALAPPDATA%\Return Fire Remastered\Recovery
+records the previous supported player values, display and installation values,
+and temporary mapping. A separate worker restores them on exit. Close the
+game and reopen the desktop launcher on the same PC after an interruption.
+Recovery keeps interrupted records in a separate local XML and only releases
+a temporary drive matching the recorded target. Use Restore from file on a
+portable slot to import an interrupted XML if needed. Unsaved in-memory state
+cannot be recovered. Never play two copies at once or use an older launcher
+before recovery completes. Shared mode and Play.cmd retain normal Windows saves.
+
+## Installation checks
+
+Verify installation compares the known English ISO or RIP reference set and
+the pinned ddraw.dll by SHA-256. The reference lists contain filenames and
+hashes only. For an installed ISO movie folder the verifier loads the playback
+dependencies and samples the first, middle and final frames of each HD clip.
+This does not check every frame or audio. The selected portable XML is validated
+if present. See Settings/verification.txt for results. Verification does not
+overwrite game data. Reimport unsupported or damaged files into a fresh
+directory from original media before copying profiles. The command-line
+launcher does not perform these desktop-only checks.
+
+## Profile regression tests
+
+Run from the repository in Windows PowerShell. The test uses synthetic records
+in a temporary registry branch with a unique name and cleans it up after testing.
+
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 /reference:System.Xml.Linq.dll /out:dist\SessionTests.exe launcher\Profiles.cs launcher\PortableSession.cs tests\SessionTests.cs
+    & .\dist\SessionTests.exe

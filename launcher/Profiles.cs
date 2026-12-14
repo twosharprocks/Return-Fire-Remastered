@@ -19,7 +19,11 @@ internal static class Profiles
         string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            document.Save(temp);
+            using (var stream = new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {
+                document.Save(stream);
+                stream.Flush(true);
+            }
             if (File.Exists(file)) File.Replace(temp, file, null);
             else File.Move(temp, file);
         }
@@ -113,6 +117,14 @@ internal static class Profiles
             using (var key = root.OpenSubKey(path, true))
                 if (key != null) key.DeleteValue(name, false);
         }
+    }
+
+    // Full portable sessions must also put an initially empty Windows profile back.
+    internal static void ReplaceAll(RegistryKey hive, XElement target)
+    {
+        if (target.HasElements) Validate(target);
+        var before=Capture(hive);
+        using (var root=hive.CreateSubKey(Game)) Apply(root,before,target);
     }
 
     internal static void Restore(RegistryKey hive, XElement profile, string backup)

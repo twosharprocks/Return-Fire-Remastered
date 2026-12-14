@@ -26,6 +26,8 @@ internal sealed partial class Launcher : Form
     readonly Color textColor = Color.FromArgb(235,235,232);
     readonly Color muted = Color.FromArgb(178,182,186);
     readonly ComboBox display = new ComboBox(), size = new ComboBox(), filter = new ComboBox();
+    readonly ComboBox player = new ComboBox();
+    string Player { get { return player.SelectedIndex<=0 ? "" : player.Text; } }
     readonly CheckBox hd = new CheckBox();
     readonly Button play, build;
     readonly Label edition, status;
@@ -47,7 +49,12 @@ internal sealed partial class Launcher : Form
             try { acquired = mutex.WaitOne(0); }
             catch (AbandonedMutexException) { acquired = true; }
             if (!acquired) { MessageBox.Show("Return Fire Remastered is already open."); return; }
-            try { Application.Run(new Launcher()); }
+            try
+            {
+                if (PortableSession.Recover())
+                    MessageBox.Show("An interrupted portable session was recovered. Your Windows settings have been restored. Check "+PortableSession.Local+" for interrupted saves.","Return Fire Remastered");
+                Application.Run(new Launcher());
+            }
             catch (Exception error) { MessageBox.Show(error.Message, "Return Fire Remastered"); }
             finally { mutex.ReleaseMutex(); }
         }
@@ -69,22 +76,37 @@ internal sealed partial class Launcher : Form
         using (var image = Image.FromStream(stream))
         {
             var logo = new PictureBox { Image = new Bitmap(image), SizeMode = PictureBoxSizeMode.Zoom, BackColor = Color.Black };
-            Place(logo,0,0,520,150);
+            Place(logo,0,0,520,116);
         }
-        edition = Caption("",24,160,465,26,gold);
-        Field(display,"Display",197);
-        Field(size,"Window size",241);
-        Field(filter,"Rendering",285);
+        edition = Caption("",24,119,465,26,gold);
+        Field(display,"Display",152);
+        Field(size,"Window size",192);
+        Field(filter,"Rendering",232);
         size.Items.AddRange(new string[] { "Fit desktop (up to 1080p)", "Up to 720p", "Original (640 x 480)" });
         filter.Items.AddRange(new string[] { "Sharp", "Pixel Perfect", "Smooth", "xBR" });
         hd.Text = "Play installed HD films";
         hd.AutoSize = false;
-        Place(hd,24,333,258,32);
-        build = ActionButton("Build HD films",308,330,188,36);
+        Place(hd,24,277,258,32);
+        build = ActionButton("Build HD films",308,274,188,36);
         build.Click += async (s,e) => await Run(true);
-        Caption("CONTROLS AND PROGRESS",24,383,450,24,muted);
-        ActionButton("Back up to folder",24,414,230,38).Click += (s,e) => Transfer(false);
-        ActionButton("Restore from file",266,414,230,38).Click += (s,e) => Transfer(true);
+        Caption("CONTROLS AND PROGRESS",24,318,300,24,muted);
+        player.DropDownStyle=ComboBoxStyle.DropDownList;
+        player.AccessibleName="Player profile";
+        Place(player,24,348,310,30);
+        player.Items.Add("Windows (shared)");
+        player.Items.Add("Portable");
+        var directory=Path.Combine(ProfileDir,"Portable");
+        if (Directory.Exists(directory))
+            foreach(var file in Directory.GetFiles(directory,"Player-*.xml"))
+            {
+                string id=Path.GetFileNameWithoutExtension(file).Substring(7);
+                if (PortableSession.Valid(id) && player.FindStringExact(id)<0) player.Items.Add(id);
+            }
+        player.SelectedIndex=0;
+        ActionButton("New profile",346,345,150,33).Click+=(s,e)=>NewPlayer();
+        ActionButton("Verify installation",24,420,472,34).Click+=async (s,e)=>await Verify();
+        ActionButton("Back up to folder",24,382,230,33).Click += (s,e) => Transfer(false);
+        ActionButton("Restore from file",266,382,230,33).Click += (s,e) => Transfer(true);
         status = Caption("",24,459,472,58,muted);
         play = ActionButton("Play",24,528,472,54);
         play.Font = new Font(Font.FontFamily,13,FontStyle.Bold);
@@ -94,6 +116,7 @@ internal sealed partial class Launcher : Form
         AcceptButton = play;
         LoadSettings();
         RefreshInstall();
+        player.SelectedIndexChanged+=(s,e)=>ProfileStatus();
         display.SelectedIndexChanged += (s,e) => {
             if (loading) return;
             preferWide = display.SelectedIndex == 1;
@@ -104,6 +127,34 @@ internal sealed partial class Launcher : Form
             if (busy && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }
             try { SaveSettings(); } catch (Exception error) { MessageBox.Show(error.Message,Text); }
         };
+    }
+
+    void ProfileStatus()
+    {
+        if (Player!="") status.Text=File.Exists(PortableSession.FileFor(Root,Player)) ?
+            "Portable mode. Changes save to this folder. Windows progress is restored after play." :
+            "First play copies your Windows controls and progress into this folder.";
+        else status.Text="Shared mode. Controls and progress stay in this Windows account.";
+    }
+
+    void NewPlayer()
+    {
+        using(var dialog=new Form { Text="Create a portable profile", ClientSize=new Size(430,150),
+            StartPosition=FormStartPosition.CenterParent, FormBorderStyle=FormBorderStyle.FixedDialog,
+            MaximizeBox=false, MinimizeBox=false })
+        {
+            var input=new TextBox { Left=16,Top=60,Width=396,MaxLength=24 };
+            var ok=new Button { Text="Create",Left=305,Top=100,Width=105,DialogResult=DialogResult.OK };
+            dialog.Controls.Add(new Label { Text="Enter a name using letters, numbers, spaces, _ or -. First play copies the current Windows profile.",Left=16,Top=12,Width=395,Height=44 });
+            dialog.Controls.Add(input);
+            dialog.Controls.Add(ok);
+            dialog.AcceptButton=ok;
+            if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+            string name=input.Text.Trim();
+            if(!PortableSession.Valid(name) || player.FindStringExact(name)>=0)
+            { MessageBox.Show(this,"Choose an unused name starting with a letter or number.",Text); return; }
+            player.SelectedIndex=player.Items.Add(name);
+        }
     }
 
     void Place(Control control,int left,int top,int width,int height)
@@ -146,6 +197,12 @@ internal sealed partial class Launcher : Form
         try
         {
             var settings = Profiles.Load(SettingsFile);
+            string id=(string)settings.Attribute("player");
+            if (PortableSession.Valid(id))
+            {
+                int index=player.FindStringExact(id);
+                player.SelectedIndex=index>=0 ? index : player.Items.Add(id);
+            }
             preferWide = (string)settings.Attribute("display") == "Fullscreen16x9";
             preferHd = (string)settings.Attribute("hd") != "false";
             size.SelectedIndex = Math.Max(0,Array.IndexOf(Sizes,(string)settings.Attribute("size")));
@@ -159,7 +216,7 @@ internal sealed partial class Launcher : Form
         if (iso) preferWide = display.SelectedIndex == 1;
         if (available) preferHd = hd.Checked;
         Profiles.Save(new XElement("Launcher",
-            new XAttribute("display",preferWide ? "Fullscreen16x9" : "Windowed4x3"),
+            new XAttribute("player",Player), new XAttribute("display",preferWide ? "Fullscreen16x9" : "Windowed4x3"),
             new XAttribute("hd",preferHd), new XAttribute("size",Sizes[size.SelectedIndex]),
             new XAttribute("filter",filter.Text)),SettingsFile);
     }
@@ -198,5 +255,6 @@ internal sealed partial class Launcher : Form
             available ? "HD films installed. Back up your Windows profile before moving the folder to another PC." :
             build.Enabled ? "Optional HD films require Python 3, FFmpeg, OpenCV and psutil." : "HD films are incomplete. Rename HD-Cinematics before rebuilding.";
         loading = false;
+        if(installed && Player!="") ProfileStatus();
     }
 }
